@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caption Lab - Jordan Perez</title>
+  <meta name="description" content="Word-by-word captions made in your browser. Speech-to-text runs on your device with Whisper: nothing is uploaded. Four caption styles, karaoke highlight, .srt export.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314121f'/%3E%3Crect x='6' y='19' width='9' height='5' rx='2' fill='%2300e676'/%3E%3Crect x='17' y='19' width='9' height='5' rx='2' fill='%23fff'/%3E%3C/svg%3E">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: #0b0b10; color: #eef0f6; font: 15px/1.5 ui-sans-serif, system-ui, sans-serif; }
+    [hidden] { display: none !important; }
+    button, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :disabled { opacity: .45; cursor: default; }
+    main { max-width: 900px; margin: 0 auto; padding: 28px 20px 60px; }
+    h1 { margin: 0; font-size: 13px; letter-spacing: .2em; text-transform: uppercase; opacity: .8; }
+    .lede { margin: 6px 0 20px; opacity: .65; max-width: 620px; }
+
+    .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; container-type: inline-size;
+      background: radial-gradient(120% 90% at 20% 10%, #4b2a8f 0%, transparent 60%), radial-gradient(100% 90% at 90% 90%, #0d5e7a 0%, transparent 55%), #14121f; }
+    .stage video { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; }
+    .stage:not(.has-media) video { visibility: hidden; }
+    .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; }
+    .has-media .empty { display: none; }
+    .empty div { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+
+    /* Captions. Sizes are in cqw so they scale with the stage. */
+    .cap { position: absolute; left: 6%; right: 6%; bottom: 20%; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .32em; text-align: center; pointer-events: none; }
+    .cap .w { display: inline-block; transition: transform .08s ease, color .08s ease, opacity .12s ease, background-color .08s ease; }
+    .stage.audio .cap { bottom: auto; top: 50%; translate: 0 -50%; }
+    .s-classic { font-weight: 600; font-size: 3.5cqw; }
+    .s-classic .w { background: rgba(0, 0, 0, .74); padding: .1em .22em; margin: 0 -.16em; }
+    .s-classic.karaoke .w.on { color: #f5b800; }
+    .s-beast { font: 900 6.4cqw/1.1 Impact, "Arial Black", sans-serif; text-transform: uppercase; letter-spacing: .01em; -webkit-text-stroke: .09em #000; paint-order: stroke fill; text-shadow: 0 .07em 0 #000; }
+    .s-beast.karaoke .w.on { color: #00e676; transform: scale(1.16) rotate(-2deg); }
+    .s-hormozi { font: 800 4.9cqw/1.25 "Arial Black", Arial, sans-serif; text-transform: uppercase; text-shadow: 0 .06em .12em rgba(0, 0, 0, .9); }
+    .s-hormozi .w { padding: 0 .16em; border-radius: .16em; }
+    .s-hormozi.karaoke .w.on { background: #ffd600; color: #111; text-shadow: none; }
+    .s-clean { font-weight: 400; font-size: 3.1cqw; text-shadow: 0 .05em .3em rgba(0, 0, 0, .8); }
+    .s-clean.karaoke .w { opacity: .45; }
+    .s-clean.karaoke .w.on, .s-clean.karaoke .w.past { opacity: 1; }
+    @media (prefers-reduced-motion: reduce) { .cap .w { transition: none; } .s-beast.karaoke .w.on { transform: none; } }
+
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+    .row > span.l { font-size: 12px; opacity: .55; width: 64px; }
+    .pill, select { background: #ffffff10; border: 1px solid #ffffff26; border-radius: 999px; padding: 6px 14px; }
+    select { appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, #fff9 50%), linear-gradient(135deg, #fff9 50%, transparent 50%); background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+    select option { color: #111; }
+    .pill[aria-pressed="true"], .pill.primary { background: #eef0f6; color: #0b0b10; border-color: transparent; font-weight: 600; }
+    .pill:hover:not(:disabled), .pill:focus-visible, select:focus-visible { outline: 2px solid #ffffff55; outline-offset: 1px; }
+    .push { margin-left: auto; }
+
+    #status { min-height: 22px; margin-top: 14px; opacity: .8; }
+    #bar { height: 4px; border-radius: 4px; background: #ffffff1a; overflow: hidden; margin-top: 6px; }
+    #bar i { display: block; height: 100%; width: 0; background: #00e676; transition: width .2s; }
+    .busy #status::after { content: ""; display: inline-block; width: .8em; height: .8em; margin-left: .5em; border: 2px solid #fff6; border-top-color: #fff; border-radius: 50%; vertical-align: -.1em; animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .note { font-size: 12px; opacity: .55; margin: 6px 0 0; }
+
+    #transcript { margin-top: 18px; padding: 14px; border: 1px solid #ffffff1c; border-radius: 14px; }
+    #transcript h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; opacity: .55; letter-spacing: .08em; text-transform: uppercase; }
+    #words { display: flex; flex-wrap: wrap; gap: 2px 1px; }
+    #words button { background: none; border: 0; padding: 1px 4px; border-radius: 5px; opacity: .75; }
+    #words button:hover, #words button:focus-visible { background: #ffffff1a; opacity: 1; outline: none; }
+    #words button.on { background: #00e676; color: #0b0b10; opacity: 1; }
+    body.drag::after { content: "Drop an audio or video file"; position: fixed; inset: 12px; border: 2px dashed #ffffff66; border-radius: 18px; display: grid; place-items: center; font-size: 22px; background: #0b0b10cc; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Caption Lab</h1>
+    <p class="lede">Word-by-word captions, made in your browser. The speech recognizer runs on your device, so your file is never uploaded.</p>
+
+    <div class="stage" id="stage">
+      <video id="media" controls playsinline></video>
+      <div class="cap" id="cap" aria-hidden="true"></div>
+      <div class="empty"><div>
+        <button class="pill primary" id="sample">Try the sample</button>
+        <button class="pill" id="pick">Load audio or video</button>
+      </div></div>
+    </div>
+    <p class="note" id="cutnote" hidden>This demo captions the first 3 minutes of a file.</p>
+
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="bar" hidden><i></i></div>
+
+    <div class="row"><span class="l">Style</span><span class="row" id="styles" style="margin:0"></span>
+      <button class="pill push" id="karaoke" title="Highlight each word as it is spoken">Karaoke</button></div>
+    <div class="row"><span class="l">Model</span>
+      <button class="pill" data-model="fast" title="41 MB download">Fast</button>
+      <button class="pill" data-model="accurate" title="77 MB download">Accurate</button>
+      <select id="language" aria-label="Spoken language">
+        <option value="">Language: auto</option><option value="english">English</option><option value="french">French</option><option value="hebrew">Hebrew</option>
+      </select>
+      <button class="pill push" id="srt" disabled>Download .srt</button></div>
+
+    <section id="transcript" hidden>
+      <h2>Transcript, click a word to jump there</h2>
+      <div id="words"></div>
+    </section>
+    <input id="file" type="file" accept="audio/*,video/*" hidden>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
